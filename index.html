@@ -6,6 +6,7 @@
 <title>Peta Wilayah</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/@turf/turf@6.5.0/turf.min.js"></script>
 <style>
   html,body{margin:0;height:100%;overflow:hidden;font-family:system-ui,sans-serif;font-size:13px}
   #map{position:fixed;top:0;left:0;width:100%;height:100vh;height:100dvh}
@@ -159,7 +160,50 @@ async function batasDesa(batas){
         L.polyline(m.geometry.map(p => [p.lat,p.lon]),{interactive:false,color:'#fff',weight:4,dashArray:'1 9'}).addTo(lapisDesa));
     });
     info(d.elements.length ? 'Titik putih = batas antar desa/kelurahan.' : 'Batas desa di sini belum ada di peta. Gunakan "Gambar batas".');
-  } catch(e) { if (nomor === nomorBatas) info('Batas desa gagal dimuat. Coba cari lagi.'); }
+  } catch(e) {} // garis tambahan saja, tidak perlu pesan
+}
+
+/* ---------- Batas resmi kecamatan/desa (Badan Informasi Geospasial) ---------- */
+const BIG = 'https://geoservices.big.go.id/gis/rest/services/PKLP/BatasWilayah/MapServer/1/query';
+async function ambilBIG(syarat){
+  const isi = new URLSearchParams({where:syarat, outFields:'WADMKD,WADMKC,WADMKK', outSR:'4326',
+    maxAllowableOffset:'0.00005', geometryPrecision:'6', f:'geojson'});
+  const r = await fetch(BIG + '?' + isi, {signal:AbortSignal.timeout(15000)});
+  const d = await r.json();
+  if (!d.features) throw new Error();
+  return d.features.filter(f => f.geometry);
+}
+// Menyatukan desa-desa menjadi satu garis luar kecamatan
+function satukan(fitur){
+  try { return fitur.reduce((hasil,f) => turf.union(hasil,f)).geometry; }
+  catch(e) {
+    return {type:'MultiPolygon', coordinates:fitur.flatMap(f => f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates)};
+  }
+}
+async function cariBatasResmi(q){
+  const awalan = q.match(/^(kecamatan|kec|desa|kelurahan|kel)\b\.?/i);
+  const kata = q.slice(awalan ? awalan[0].length : 0).replace(/\b(kabupaten|kab)\b\.?/gi,' ')
+    .replace(/[^a-z0-9]+/gi,' ').trim().toUpperCase().split(' ').filter(Boolean);
+  if (!kata.length) return [];
+  const tingkat = !awalan ? ['WADMKC','WADMKD'] : /^kec/i.test(awalan[1]) ? ['WADMKC'] : ['WADMKD'];
+  // "PANJI SITUBONDO": kata terakhir bisa jadi nama kabupaten
+  const susunan = [[kata.join(' '), '']];
+  if (kata.length > 1) susunan.push([kata.slice(0,-1).join(' '), kata.at(-1)]);
+  for (const [nama,kab] of susunan) for (const kolom of tingkat) {
+    const fitur = await ambilBIG(`UPPER(${kolom})='${nama}'` + (kab ? ` AND UPPER(WADMKK) LIKE '%${kab}%'` : ''));
+    if (!fitur.length) continue;
+    const kelompok = {};
+    fitur.forEach(f => {
+      const p = f.properties;
+      const judul = kolom === 'WADMKC' ? `Kecamatan ${p.WADMKC}, ${p.WADMKK}` : `Desa ${p.WADMKD}, Kec. ${p.WADMKC}, ${p.WADMKK}`;
+      (kelompok[judul] ||= []).push(f);
+    });
+    return urutDekat(Object.entries(kelompok).map(([judul,isi]) => {
+      const geojson = satukan(isi), t = L.geoJSON(geojson).getBounds().getCenter();
+      return {nama:judul, lat:t.lat, lng:t.lng, geojson, desa:kolom === 'WADMKC' ? isi : []};
+    }));
+  }
+  return [];
 }
 
 /* ---------- Gambar batas sendiri ---------- */
@@ -333,6 +377,13 @@ $('cari').onsubmit = async e => {
   }
   info('Mencari...');
   try {
+    const resmi = await cariBatasResmi(q);
+    if (resmi.length === 1) return pilih(resmi[0]);
+    if (resmi.length) { tampilHasil(resmi); return info('Pilih salah satu.'); }
+  } catch(err) {
+    if (wilayah) info('Server batas resmi tidak bisa dihubungi, mencari di OpenStreetMap...');
+  }
+  try {
     const tanya = async teks => {
       const p = pusatCari();
       const dekat = posisi || map.getZoom() >= 10 ? `&viewbox=${p.lng-.3},${p.lat+.3},${p.lng+.3},${p.lat-.3}` : '';
@@ -376,7 +427,12 @@ function pilih(a){
     map.setView([a.lat,a.lng],16);
   }
   ikuti = false;
-  if (!garis && !a.radius && !semuaArea().includes(a)) batasDesa(sorot ? sorot.getBounds() : L.latLng(a.lat,a.lng).toBounds(3000));
+  nomorBatas++; lapisDesa.clearLayers();
+  if (a.desa) a.desa.forEach(f => {
+    L.geoJSON(f,{style:{interactive:false,color:'#fff',weight:2,dashArray:'2 6',fill:false}}).addTo(lapisDesa);
+    L.tooltip({permanent:true,direction:'center',className:'label'}).setLatLng(L.geoJSON(f).getBounds().getCenter()).setContent(label(f.properties.WADMKD)).addTo(lapisDesa);
+  });
+  else if (!garis && !a.radius && !semuaArea().includes(a)) batasDesa(sorot ? sorot.getBounds() : L.latLng(a.lat,a.lng).toBounds(3000));
   const t = a.lat != null ? L.latLng(a.lat,a.lng) : sorot.getBounds().getCenter();
   setTujuan(t);
   info(a.nama + (poligon || garis || a.radius ? '' : ' (batas wilayah belum tersedia)') + '. Tekan "Ambil rute".');
