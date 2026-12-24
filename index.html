@@ -55,6 +55,8 @@
     <button id="bGambar">✏️ Gambar batas</button>
     <button id="bTambah">＋ Area lingkaran</button>
     <button id="bHapus">🗑 Hapus area</button>
+    <button id="bMasuk">🔑 Masuk pemilik</button>
+    <button id="bBagikan">📤 Unduh untuk dibagikan</button>
     <button id="bEkspor">⬇ Simpan data</button>
     <button id="bImpor">⬆ Muat data</button>
   </div>
@@ -84,16 +86,29 @@
 // Batas asli: {nama:"Dusun Krajan", geojson:{type:"Polygon", coordinates:[[[lng,lat],...]]}}
 const AREA_BAWAAN = [];
 
+// SINKRON ONLINE: isi dari Firebase supaya tanda Anda muncul di HP orang lain
+const FIREBASE_URL = 'https://pelacak-lokasi-9074d-default-rtdb.asia-southeast1.firebasedatabase.app';      // contoh: https://proyek-anda-default-rtdb.asia-southeast1.firebasedatabase.app
+const FIREBASE_API_KEY = 'AIzaSyCZa5gNwHXsue-GjIrxPKE8qWmsrC-rgMQ';  // Web API Key (bukan kata sandi)
+
 const $ = id => document.getElementById(id);
 const info = t => $('info').textContent = t;
 const KUNCI = 'areaWilayah';
 let tersimpan = [];
 try { tersimpan = JSON.parse(localStorage.getItem(KUNCI)) || []; } catch(e) {}
-const semuaArea = () => AREA_BAWAAN.concat(tersimpan);
+let terhapus = [];
+try { terhapus = JSON.parse(localStorage.getItem(KUNCI+'Hapus')) || []; } catch(e) {}
+// Data bawaan, data online, dan buatan di HP ini (tanpa dobel)
+let online = [], token = null;
+const semuaArea = () => {
+  const dipakai = new Set(tersimpan.concat(online).map(a => a.nama));
+  return AREA_BAWAAN.filter(a => !terhapus.includes(a.nama) && !dipakai.has(a.nama))
+    .concat(online.filter(a => !tersimpan.some(b => b.nama === a.nama)), tersimpan);
+};
 function simpan(){
   try { localStorage.setItem(KUNCI, JSON.stringify(tersimpan)); }
   catch(e) { info('Browser tidak bisa menyimpan. Pakai "Simpan data".'); }
   gambarSemua();
+  if (token) kirimOnline();
 }
 
 const map = L.map('map',{zoomControl:false}).setView([-2.5,118],5);
@@ -176,6 +191,60 @@ function selesaiGambar(){
   const ring = titikGambar.concat([titikGambar[0]]).map(t => [t.lng,t.lat]);
   const a = {nama, geojson:{type:'Polygon',coordinates:[ring]}};
   akhiriGambar(); tersimpan.push(a); simpan(); pilih(a);
+}
+
+/* ---------- Sinkron online ---------- */
+const alamat = nama => FIREBASE_URL + '/area' + (nama ? '/' + encodeURIComponent(nama.replace(/[.$#\[\]\/]/g,'_')) : '') + '.json';
+async function muatOnline(){
+  try {
+    const r = await fetch(alamat(), {cache:'no-store'});
+    if (!r.ok) throw new Error();
+    online = Object.values(await r.json() || {}).map(t => JSON.parse(t)).filter(areaSah);
+    gambarSemua();
+  } catch(e) { info('Data online gagal dimuat.'); }
+}
+let mengirim = false;
+async function kirimOnline(){
+  if (mengirim) return;
+  mengirim = true;
+  try {
+    while (token && tersimpan.length) {
+      const a = tersimpan[0];
+      const r = await fetch(alamat(a.nama) + '?auth=' + token, {method:'PUT', body:JSON.stringify(JSON.stringify(a))});
+      if (!r.ok) { token = null; info('Gagal mengirim. Masuk lagi sebagai pemilik.'); break; }
+      online = online.filter(b => b.nama !== a.nama).concat(a);
+      tersimpan = tersimpan.filter(b => b !== a);
+      simpanLokal();
+      info('"' + a.nama + '" sudah online.');
+    }
+  } catch(e) { info('Belum terkirim, tidak ada internet. Data tetap tersimpan di HP.'); }
+  mengirim = false;
+  gambarSemua();
+}
+function simpanLokal(){ try { localStorage.setItem(KUNCI, JSON.stringify(tersimpan)); } catch(e) {} }
+async function masukPemilik(){
+  if (!FIREBASE_URL || !FIREBASE_API_KEY) return info('Sinkron online belum diatur.');
+  const email = prompt('Email pemilik'); if (!email) return;
+  const password = prompt('Kata sandi (akan terlihat di layar)'); if (!password) return;
+  try {
+    const r = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=' + FIREBASE_API_KEY,
+      {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({email, password, returnSecureToken:true})});
+    const d = await r.json();
+    if (!r.ok) return info(/API.?key/i.test(d.error?.message) ? 'Web API Key salah.' : 'Gagal masuk: email atau kata sandi salah (' + (d.error?.message || r.status) + ').');
+    if (tersimpan.length && !confirm('Semua orang akan melihat: ' + tersimpan.map(a => a.nama).join(', ') + '. Kirim sekarang?'))
+      return info('Batal. Hapus dulu yang tidak ingin dibagikan, lalu masuk lagi.');
+    token = d.idToken;
+    info('Berhasil masuk. Tanda baru langsung online.');
+    kirimOnline();
+  } catch(e) { info('Gagal masuk. Periksa internet.'); }
+}
+// Perubahan dari pemilik muncul otomatis di HP lain
+function mulaiOnline(){
+  if (!FIREBASE_URL) return;
+  muatOnline();
+  const aliran = new EventSource(alamat());
+  aliran.addEventListener('put', muatOnline);
+  aliran.addEventListener('patch', muatOnline);
 }
 
 /* ---------- Pencarian ---------- */
@@ -377,6 +446,7 @@ function gerakkan(baru, waktu){
   // Lama meluncur disamakan dengan jeda GPS agar tidak terputus-putus
   const lama = Math.max(800, Math.min(waktu - waktuGerak || 1000, 3000));
   waktuGerak = waktu;
+  akhirGerak = Date.now();
   geser(jalur, lama);
 }
 function lokasiBaru(p){
@@ -407,13 +477,45 @@ function lokasiBaru(p){
     info('Lokasi diperbarui, akurasi ±' + Math.round(accuracy) + ' m.');
     lingkarAkurasi.setLatLng(baru);
   }
-  if (!paksa && jarak < ambang) return;
+  // HP terasa bergerak dan GPS bagus: ikuti juga perpindahan kecil
+  const goyang = Date.now() - getarTerakhir < 2000 && accuracy <= 15;
+  if (!paksa && jarak < (goyang ? Math.min(ambang, 3) : ambang)) return;
 
   posisi.ll = baru;
   gerakkan(baru, p.timestamp);
   if (navigasi) pantauPerjalanan();
 }
+/* ---------- Sensor gerak dan kompas ---------- */
+let sensorAktif=false, getarTerakhir=0, rataGaya=9.8, akhirGerak=0;
+function bacaGerak(e){
+  const g = e.accelerationIncludingGravity;
+  if (!g || g.x == null) return;
+  const gaya = Math.hypot(g.x, g.y, g.z);
+  if (Math.abs(gaya - rataGaya) > 1) getarTerakhir = Date.now();
+  rataGaya = rataGaya*0.9 + gaya*0.1;
+}
+// Saat tidak sedang berpindah, ikon berputar mengikuti arah HP
+function bacaKompas(e){
+  let h = e.webkitCompassHeading;
+  if (h == null && e.absolute && e.alpha != null) h = 360 - e.alpha;
+  if (h == null || !motor || Date.now() - akhirGerak < 3500) return;
+  h = (h + (screen.orientation?.angle || 0)) % 360;
+  if (Math.abs(((h - arah) % 360 + 540) % 360 - 180) > 8) putar(h);
+}
+async function izinGerak(){
+  if (sensorAktif) return;
+  try {
+    // iPhone meminta izin khusus, dan harus langsung dari sentuhan tombol
+    const minta = [window.DeviceMotionEvent, window.DeviceOrientationEvent]
+      .filter(x => x && x.requestPermission).map(x => x.requestPermission());
+    if ((await Promise.all(minta)).some(h => h === 'denied')) return info('Izin sensor gerak ditolak. Lokasi tetap berjalan lewat GPS.');
+    sensorAktif = true;
+    addEventListener('devicemotion', bacaGerak);
+    addEventListener('ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation', bacaKompas);
+  } catch(e) {}
+}
 function mulaiLokasi(){
+  izinGerak();
   ikuti = true;
   if (!navigator.geolocation) return info('HP/browser ini tidak mendukung GPS.');
   if (idPantau !== null) navigator.geolocation.clearWatch(idPantau);
@@ -548,6 +650,8 @@ $('bUrung').onclick = () => { titikGambar.pop(); perbaruiSketsa(); };
 $('bSelesai').onclick = selesaiGambar;
 $('bBatal').onclick = () => { akhiriGambar(); info('Batal menggambar.'); };
 gambarSemua();
+mulaiOnline();
+$('bMasuk').onclick = masukPemilik;
 $('bGoogle').onclick = () => {
   if (!tujuan) return info('Pilih tujuan dulu.');
   const cara = {motor:'two-wheeler', sepeda:'bicycling', kaki:'walking'}[moda];
@@ -569,13 +673,40 @@ $('bTambah').onclick = () => {
   $('bTambah').classList.toggle('aktif', modeTambah);
   info(modeTambah ? 'Ketuk titik tengah area di peta.' : 'Batal menambah area.');
 };
-$('bHapus').onclick = () => {
-  const i = tersimpan.indexOf(terpilih);
-  if (i < 0) return info('Cari dan pilih dulu area buatan Anda.');
-  if (!confirm('Hapus "' + terpilih.nama + '"?')) return;
-  tersimpan.splice(i,1); simpan(); terpilih = null;
+$('bHapus').onclick = async () => {
+  if (!terpilih || !semuaArea().some(a => a.nama === terpilih.nama)) return info('Cari dan pilih dulu area yang mau dihapus.');
+  const nama = terpilih.nama;
+  const diOnline = online.some(a => a.nama === nama);
+  if (diOnline && !token) return info('Area ini online. Tekan ☰ → Masuk pemilik dulu.');
+  if (!confirm('Hapus "' + nama + '"?')) return;
+  if (diOnline) {
+    const r = await fetch(alamat(nama) + '?auth=' + token, {method:'DELETE'}).catch(() => null);
+    if (!r || !r.ok) return info('Gagal menghapus. Coba masuk lagi.');
+    online = online.filter(a => a.nama !== nama);
+  }
+  tersimpan = tersimpan.filter(a => a.nama !== nama);
+  if (AREA_BAWAAN.some(a => a.nama === nama)) {
+    terhapus.push(nama);
+    try { localStorage.setItem(KUNCI+'Hapus', JSON.stringify(terhapus)); } catch(e) {}
+  }
+  simpan(); terpilih = null;
   if (sorot) sorot.remove();
   info('Area dihapus.');
+};
+// Membuat salinan website yang sudah berisi semua tanda dan nama
+$('bBagikan').onclick = async () => {
+  if (!semuaArea().length) return info('Belum ada area untuk dibagikan.');
+  if (!confirm('Semua orang yang punya link bisa melihat ' + semuaArea().length + ' area beserta namanya. Lanjut?')) return;
+  try {
+    const halaman = await (await fetch(location.href, {cache:'no-store'})).text();
+    const data = JSON.stringify(semuaArea()).replace(/</g,'\\u003c');
+    const baru = halaman.replace(/const AREA_BAWAAN = .*;/, () => 'const AREA_BAWAAN = ' + data + ';');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([baru],{type:'text/html'}));
+    a.download = 'index.html';
+    a.click();
+    info('index.html terunduh. Unggah file itu ke website Anda.');
+  } catch(e) { info('Gagal. Buka website lewat alamat https, lalu coba lagi.'); }
 };
 $('bEkspor').onclick = () => {
   const a = document.createElement('a');
