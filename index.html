@@ -323,7 +323,8 @@ $('cari').onsubmit = async e => {
   const gang = q.match(/^(gang|gg|jalan|jln|jl)\b[\s.]*(.*[a-z0-9].*)$/i);
   if (gang) return cariGang(gang[1], gang[2]);
   if (Object.hasOwn(KATEGORI, q.toLowerCase())) return cariTerdekat(q.toLowerCase());
-  const lokal = semuaArea().filter(a => cocok(a.nama, q));
+  const wilayah = /^(kecamatan|kec|desa|kelurahan|kel|kabupaten|kab)\b/i.test(q);
+  const lokal = wilayah ? [] : semuaArea().filter(a => cocok(a.nama, q));
   if (lokal.length === 1) { $('hasil').hidden = true; return pilih(lokal[0]); }
   if (lokal.length) return tampilHasil(lokal);
   if (/\br[tw][\s.]*\d/i.test(q)) {
@@ -346,6 +347,8 @@ $('cari').onsubmit = async e => {
       await new Promise(lanjut => setTimeout(lanjut, 1100));
       data = await tanya(polos);
     }
+    const punyaBatas = d => d.geojson && /Polygon/.test(d.geojson.type) ? 1 : 0;
+    data.sort((x,y) => punyaBatas(y) - punyaBatas(x));
     tampilHasil(data.map(d => ({nama:d.display_name, lat:+d.lat, lng:+d.lon, geojson:d.geojson})));
     info(data.length ? 'Pilih salah satu hasil.' : 'Belum ada di peta. Cari desanya saja, lalu tandai dusun lewat ☰ → Gambar batas.');
   } catch(err) { info('Pencarian gagal. Periksa internet, lalu coba lagi.'); }
@@ -357,7 +360,13 @@ function pilih(a){
   const poligon = a.geojson && /Polygon/.test(a.geojson.type);
   const garis = a.geojson && /LineString/.test(a.geojson.type);
   if (poligon || garis) {
-    sorot = L.geoJSON(a.geojson,{style:GAYA}).addTo(map);
+    const resmi = !semuaArea().includes(a) && !garis;
+    sorot = resmi
+      ? L.featureGroup([
+          L.geoJSON(a.geojson,{style:{interactive:false,color:'#fff',weight:6,fillColor:'#000',fillOpacity:.12}}),
+          L.geoJSON(a.geojson,{style:{interactive:false,color:'#e0342b',weight:4,dashArray:'8 8',lineCap:'butt',fill:false}})
+        ]).addTo(map)
+      : L.geoJSON(a.geojson,{style:GAYA}).addTo(map);
     map.fitBounds(sorot.getBounds(),{padding:[40,40]});
   } else if (a.radius) {
     sorot = L.circle([a.lat,a.lng],{...GAYA,radius:a.radius}).addTo(map);
