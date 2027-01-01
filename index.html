@@ -13,6 +13,8 @@ html,body,#map{height:100%}
 body{font:15px Barlow,system-ui,sans-serif;color:#fff;background:var(--navy)}
 h1,h2,b{font-family:'Barlow Condensed',sans-serif}
 #map{background:var(--navy)}
+.leaflet-tile-pane{filter:invert(1) hue-rotate(185deg) brightness(.95) contrast(.9)}
+#sky{position:absolute;inset:0;z-index:450;pointer-events:none}
 header{position:fixed;z-index:1000;top:0;left:0;right:0;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:#0f2238ee;border-bottom:2px solid var(--amber);display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
 h1{font-size:28px}
 #status{color:var(--sky);flex:1;min-width:150px}
@@ -21,9 +23,6 @@ button,input{font:inherit;border:1px solid var(--line);background:#183252;color:
 button{cursor:pointer}button:hover{border-color:var(--amber)}
 :focus-visible{outline:2px solid var(--amber)}
 input{width:150px}
-.plane{transition:none}
-.plane svg{width:28px;height:28px;fill:var(--amber);stroke:var(--navy);stroke-width:1;filter:drop-shadow(0 3px 3px #0009)}
-.plane.sel svg{fill:#fff;stroke:var(--amber);width:38px;height:38px;margin:-5px}
 #card{position:fixed;z-index:1001;right:14px;bottom:calc(24px + env(safe-area-inset-bottom));width:340px;max-height:70%;overflow:auto;background:var(--paper);color:var(--ink);border-radius:4px;border-left:8px solid var(--amber);box-shadow:0 12px 36px #0008}
 #card[hidden]{display:none}
 #photo{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;background:#c9d3dd}
@@ -43,6 +42,7 @@ dt{font-size:12px;color:#47607d}dd{font:700 22px 'Barlow Condensed',sans-serif}
   <h1>Langit Live</h1>
   <div id="status" role="status">Mencari pesawat…</div>
   <nav>
+    <button id="world">Dunia</button>
     <button data-c="-6.125,106.655">Jakarta</button>
     <button data-c="-7.38,112.787">Surabaya</button>
     <button data-c="-8.748,115.167">Bali</button>
@@ -59,64 +59,87 @@ dt{font-size:12px;color:#47607d}dd{font:700 22px 'Barlow Condensed',sans-serif}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const map = L.map('map', { zoomControl: false }).setView([-6.125, 106.655], 8);
+const map = L.map('map', { zoomControl: false, worldCopyJump: true, minZoom: 2 }).setView([10, 95], 3);
 L.control.zoom({ position: 'bottomleft' }).addTo(map);
-L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', { attribution: '© OpenStreetMap © CARTO | Data: adsb.lol / adsb.fi', maxZoom: 16 }).addTo(map);
+L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap contributors | Data: adsb.lol / adsb.fi', maxZoom: 18 }).addTo(map);
 const trail = L.polyline([], { color: '#8fd0ff', weight: 2 }).addTo(map);
 const planes = new Map(), photos = new Map();
-let selected = null, busy = false, again = false;
-const SHAPE = '<svg viewBox="0 0 24 24"><path d="M12 1c1 0 1.6 1.4 1.6 3v5l8.9 5.2v2.3l-8.9-2.8v5l2.6 2v1.8L12 21.4l-4.2 1.1v-1.8l2.6-2v-5l-8.9 2.8v-2.3L10.4 9V4c0-1.6.6-3 1.6-3z"/></svg>';
+let selected = null, busy = false, turn = 0, hub = 0;
+const SHAPE = new Path2D('M12 1c1 0 1.6 1.4 1.6 3v5l8.9 5.2v2.3l-8.9-2.8v5l2.6 2v1.8L12 21.4l-4.2 1.1v-1.8l2.6-2v-5l-8.9 2.8v-2.3L10.4 9V4c0-1.6.6-3 1.6-3z');
+const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d');
+canvas.id = 'sky'; map.getContainer().append(canvas);
+// wilayah ramai yang dipindai bergiliran (radius 250 mil laut tiap titik)
+const HUBS = [[-6,107],[-7,113],[1,104],[14,101],[22,114],[31,121],[40,116],[35,140],[37,127],[14,121],[19,73],[28,77],[13,78],[25,55],[25,47],[41,29],[51,0],[49,9],[41,12],[40,-4],[52,21],[59,18],[56,38],[30,31],[-1,37],[-26,28],[41,-74],[34,-118],[42,-88],[33,-97],[28,-81],[39,-105],[47,-122],[44,-79],[19,-99],[5,-74],[-23,-47],[-34,-58],[-34,151],[-37,145]];
 
 // posisi diperkirakan dari kecepatan + arah sejak laporan terakhir
 function predict(p, now) {
-  const t = Math.min((now - p.at) / 1000, 30);
+  const t = Math.min((now - p.at) / 1000, 120);
   const nm = (p.d.gs || 0) * t / 3600, h = (p.d.track || 0) * Math.PI / 180;
   return [p.lat + nm * Math.cos(h) / 60, p.lon + nm * Math.sin(h) / (60 * Math.cos(p.lat * Math.PI / 180))];
 }
 
 async function load() {
-  if (busy) { again = true; return; }
+  if (busy || document.hidden) return;
   busy = true;
+  // tiap giliran ke-5 menyegarkan area yang sedang dilihat
+  const view = turn++ % 5 === 0 && map.getZoom() >= 6;
   const c = map.getCenter().wrap();
-  const radius = Math.round(c.distanceTo(map.getBounds().getNorthEast()) / 1852);
+  const [lat, lon] = view ? [c.lat, c.lng] : HUBS[hub++ % HUBS.length];
   try {
-    const res = await fetch(`/api/flights?lat=${c.lat}&lon=${c.lng}&r=${radius}`);
+    const res = await fetch(`/api/flights?lat=${lat}&lon=${lon}&r=250`);
     if (!res.ok) throw 0;
-    const { ac, source } = await res.json(), now = performance.now();
+    const { ac } = await res.json(), now = performance.now();
     for (const d of ac) {
       if (d.lat == null || d.lon == null || d.alt_baro === 'ground') continue;
-      const at = now - (d.seen_pos || 0) * 1000;
       let p = planes.get(d.hex);
-      if (!p) {
-        p = { m: L.marker([d.lat, d.lon], { icon: L.divIcon({ className: 'plane', html: SHAPE, iconSize: [28, 28] }) }).addTo(map) };
-        p.m.on('click', () => select(d.hex));
-        planes.set(d.hex, p);
-        p.pos = [d.lat, d.lon];
-      }
+      if (!p) { p = { pos: [d.lat, d.lon] }; planes.set(d.hex, p); }
+      const at = now - (d.seen_pos || 0) * 1000;
+      if (p.at > at) continue;
       Object.assign(p, { d, lat: d.lat, lon: d.lon, at, last: now });
     }
-    for (const [hex, p] of planes) if (now - p.last > 30000) { p.m.remove(); planes.delete(hex); if (hex === selected) close(); }
-    $('status').textContent = planes.size ? `${planes.size} pesawat mengudara, data ${source}` : 'Belum ada pesawat di area ini. Geser atau perkecil peta.';
+    for (const [hex, p] of planes) if (now - p.last > 180000) { planes.delete(hex); if (hex === selected) close(); }
+    $('status').textContent = `${planes.size.toLocaleString('id')} pesawat terlacak` + (hub < HUBS.length ? `, memindai dunia ${hub}/${HUBS.length}` : '');
     if (selected) details();
   } catch (e) {
-    $('status').textContent = 'Data gagal dimuat, mencoba lagi. Pastikan folder api ikut di-deploy.';
+    $('status').textContent = 'Sebagian data gagal dimuat, mencoba lagi.';
   }
   busy = false;
-  if (again) { again = false; setTimeout(load, 1500); }
 }
 
-let prev = performance.now();
+let prev = performance.now(), zooming = false;
+map.on('zoomstart', () => zooming = true);
+map.on('zoomend', () => zooming = false);
+map.on('click', e => {
+  let best = null, dist = 18;
+  for (const [hex, p] of planes) {
+    const d = p.xy ? e.containerPoint.distanceTo(p.xy) : 99;
+    if (d < dist) { best = hex; dist = d; }
+  }
+  if (best) select(best);
+});
 function frame(now) {
   const ease = 1 - Math.exp(-(now - prev) / 800); prev = now;
+  const size = map.getSize(), k = window.devicePixelRatio || 1, center = map.getCenter().lng;
+  if (canvas.width !== Math.round(size.x * k) || canvas.height !== Math.round(size.y * k)) {
+    canvas.width = Math.round(size.x * k); canvas.height = Math.round(size.y * k);
+    canvas.style.width = size.x + 'px'; canvas.style.height = size.y + 'px';
+  }
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const scale = Math.max(.6, Math.min(1.15, map.getZoom() / 7));
   for (const [hex, p] of planes) {
     const t = predict(p, now);
     p.pos = [p.pos[0] + (t[0] - p.pos[0]) * ease, p.pos[1] + (t[1] - p.pos[1]) * ease];
-    p.m.setLatLng(p.pos);
-    const el = p.m.getElement();
-    if (el) {
-      el.classList.toggle('sel', hex === selected);
-      el.firstChild.style.transform = `rotate(${p.d.track || 0}deg)`;
-    }
+    p.xy = null;
+    if (zooming) continue;
+    const lng = p.pos[1] + 360 * Math.round((center - p.pos[1]) / 360);
+    const q = map.latLngToContainerPoint([p.pos[0], lng]);
+    if (q.x < -20 || q.y < -20 || q.x > size.x + 20 || q.y > size.y + 20) continue;
+    p.xy = q;
+    const sel = hex === selected, s = sel ? scale * 1.5 : scale;
+    ctx.setTransform(k, 0, 0, k, q.x * k, q.y * k);
+    ctx.rotate((p.d.track || 0) * Math.PI / 180); ctx.scale(s, s); ctx.translate(-12, -12);
+    ctx.fillStyle = sel ? '#fff' : '#ffb000'; ctx.strokeStyle = '#0f2238'; ctx.lineWidth = 1.5;
+    ctx.stroke(SHAPE); ctx.fill(SHAPE);
   }
   requestAnimationFrame(frame);
 }
@@ -157,17 +180,17 @@ async function select(hex) {
 
 function close() { selected = null; $('card').hidden = true; trail.setLatLngs([]); }
 $('close').onclick = close;
+$('world').onclick = () => map.setView([20, 30], 2);
 document.querySelectorAll('[data-c]').forEach(b => b.onclick = () => map.setView(b.dataset.c.split(',').map(Number), 8));
 $('q').onkeydown = e => {
   if (e.key !== 'Enter') return;
   const q = $('q').value.replace(/\s/g, '').toUpperCase();
   const hit = q && [...planes].find(([, p]) => ((p.d.flight || '') + ' ' + (p.d.r || '')).toUpperCase().includes(q));
   if (hit) { map.panTo(hit[1].pos); select(hit[0]); }
-  else $('status').textContent = 'Penerbangan itu tidak ada di area peta ini.';
+  else $('status').textContent = 'Penerbangan itu belum terlacak.';
 };
 setInterval(() => { if (selected && planes.has(selected)) trail.addLatLng(planes.get(selected).pos); }, 1000);
-setInterval(() => { if (!document.hidden) load(); }, 10000);
-map.on('moveend', load);
+setInterval(load, 2000);
 load();
 requestAnimationFrame(frame);
 </script>
