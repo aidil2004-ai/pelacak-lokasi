@@ -1,0 +1,473 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Intip Langit</title>
+<script src="https://cdn.jsdelivr.net/npm/astronomy-engine@2.1.19/astronomy.browser.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/satellite.js@6.0.2/dist/satellite.min.js"></script>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap">
+<style>
+:root{--bg:#050816;--glass:rgba(14,20,44,.72);--line:rgba(160,180,255,.16);--fg:#f3f5ff;--dim:#9aa5cc;--a:#8b7bff;--b:#3ee6d0;--warn:#ffb454;color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;color:var(--fg);font:15px/1.5 Outfit,system-ui,sans-serif;background:radial-gradient(120% 80% at 50% 0%,#1b1f52 0%,#0a0e27 45%,var(--bg) 100%)}
+video,canvas#sky{position:fixed;inset:0;width:100%;height:100%}
+video{object-fit:cover}
+canvas#sky{touch-action:none}
+button,input{font:inherit;color:var(--fg)}
+button{cursor:pointer;border:0;background:none}
+button:active{transform:scale(.96)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--b);outline-offset:2px}
+.glass{background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+#top{position:fixed;top:calc(env(safe-area-inset-top) + 10px);left:12px;right:12px;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;text-align:center;font-variant-numeric:tabular-nums}
+#aim{display:flex;border-radius:18px;overflow:hidden}
+#aim:empty{display:none}
+#aim div{padding:7px 20px;min-width:96px}
+#aim b{display:block;font-size:20px;font-weight:600;line-height:1.15}
+#aim small{color:var(--dim);font-size:11px}
+#gps{pointer-events:auto;display:flex;align-items:center;gap:8px;border-radius:99px;padding:6px 14px;font-size:13px;border:1px solid var(--line);background:var(--glass)}
+#gps::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--warn);box-shadow:0 0 8px var(--warn)}
+#gps.ok::before{background:var(--b);box-shadow:0 0 8px var(--b)}
+#status{font-size:12px;color:#c9d1f2;text-shadow:0 1px 4px #000;max-width:320px}
+#bar{position:fixed;left:12px;right:12px;bottom:calc(env(safe-area-inset-bottom) + 12px);max-width:440px;margin:auto;display:grid;grid-template-columns:repeat(4,1fr);border-radius:26px;padding:6px}
+#bar button{display:flex;flex-direction:column;align-items:center;gap:3px;padding:9px 0;border-radius:20px;font-size:11px;color:var(--dim)}
+#bar svg,.ico svg{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#bar button.on{color:var(--fg);background:linear-gradient(135deg,rgba(139,123,255,.45),rgba(62,230,208,.28))}
+.sheet{position:fixed;left:0;right:0;bottom:0;max-width:520px;margin:auto;max-height:72%;overflow:auto;border-radius:30px 30px 0 0;padding:12px 20px calc(env(safe-area-inset-bottom) + 24px);z-index:3;animation:up .25s ease-out;background:rgba(12,17,40,.9)}
+.sheet::before{content:"";display:block;width:40px;height:4px;border-radius:9px;background:var(--line);margin:0 auto 14px}
+@keyframes up{from{transform:translateY(40px);opacity:.4}}
+.sheet h2{margin:0;font-size:24px;font-weight:600}
+.sheet p{margin:4px 0 12px;color:var(--dim)}
+.close{float:right;width:34px;height:34px;border-radius:50%;background:rgba(255,255,255,.08)!important;font-size:0}
+.close::after{content:"\00d7";font-size:22px;line-height:34px}
+.head{display:flex;align-items:center;gap:14px;margin-bottom:10px}
+.orb{width:52px;height:52px;flex:none;border-radius:50%;background:radial-gradient(circle at 32% 30%,#fff 0,var(--c) 35%,#10142f 100%);box-shadow:0 0 24px -4px var(--c)}
+.orb.ring{position:relative}.orb.ring::after{content:"";position:absolute;inset:18px -12px;border:2px solid var(--c);border-radius:50%;transform:rotate(-18deg)}
+dl{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0 0;font-variant-numeric:tabular-nums}
+dl div{background:rgba(255,255,255,.055);border-radius:16px;padding:10px 12px;min-width:0}
+dl div.wide{grid-column:1/-1}
+dt{color:var(--dim);font-size:12px}dd{margin:0;font-weight:500}
+.row{display:flex;align-items:center;gap:12px;width:100%;margin-top:8px;padding:12px 14px;border-radius:18px;background:rgba(255,255,255,.055)!important;text-align:left}
+.row i{width:12px;height:12px;border-radius:50%;background:var(--c);box-shadow:0 0 10px var(--c);flex:none}
+.row span{flex:1}.row em{font-style:normal;color:var(--dim);font-size:13px}
+input[type=range]{width:100%;accent-color:var(--a)}
+.btn{display:block;width:100%;padding:15px;border-radius:18px;font-weight:600;background:linear-gradient(135deg,var(--a),var(--b));color:#07091a}
+.btn.sec{background:rgba(255,255,255,.08);color:var(--fg)}
+#start{position:fixed;inset:0;z-index:2;overflow:auto;background:radial-gradient(120% 70% at 50% 0%,#222766 0%,#0a0e27 55%,var(--bg) 100%)}
+#start>div{min-height:100%;max-width:440px;margin:auto;display:flex;flex-direction:column;justify-content:center;gap:12px;padding:28px 22px;text-align:center}
+#start h1{margin:0;font-size:42px;font-weight:700;letter-spacing:-.02em;background:linear-gradient(120deg,#fff 30%,var(--a) 70%,var(--b));-webkit-background-clip:text;background-clip:text;color:transparent}
+#start p{margin:0;color:var(--dim)}
+.hero{width:190px;height:190px;margin:0 auto}
+.spin{transform-origin:100px 100px;animation:spin 18s linear infinite}.spin.s2{animation-duration:31s}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important}}
+#coords{text-align:left;color:var(--dim);font-size:13px}
+#coords summary{text-align:center;cursor:pointer}
+.two{display:flex;gap:8px;margin-top:8px}
+.two input{width:100%;min-width:0;padding:11px 14px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.05)}
+#help{z-index:6}
+#help ol{padding-left:20px;margin:0 0 16px;color:#d5dbf7}
+#help .btn{margin-top:8px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<video id="cam" playsinline muted autoplay></video>
+<canvas id="sky"></canvas>
+<div id="top" hidden><div id="aim" class="glass"></div><button id="gps">Izinkan GPS</button><div id="status"></div></div>
+<nav id="bar" class="glass" hidden>
+  <button id="bList"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>Daftar</button>
+  <button id="bSat" class="on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 12l4-4 4 4-4 4zM3 9l4-4 2 2-4 4zM15 17l4-4 2 2-4 4zM4 20a5 5 0 0 0 0-1"/><path d="M3 16a5 5 0 0 1 5 5"/></svg>Satelit</button>
+  <button id="bBelow"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11h18M12 14v7M8.5 17.5L12 21l3.5-3.5M7 8a5 5 0 0 1 10 0"/></svg>Bawah</button>
+  <button id="bSet"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Kalibrasi</button>
+</nav>
+<div id="detail" class="sheet glass" hidden></div>
+<div id="list" class="sheet glass" hidden></div>
+<div id="settings" class="sheet glass" hidden>
+  <button class="close" aria-label="Tutup"></button>
+  <h2>Kalibrasi</h2>
+  <p>Arahkan ke Bulan. Kalau labelnya meleset ke samping, geser layar sampai pas.</p>
+  <p>Sudut pandang kamera: <span id="fovV"></span></p>
+  <input id="fov" type="range" min="40" max="90" value="65" aria-label="Sudut pandang kamera">
+  <button id="reset" class="btn sec">Reset geseran</button>
+</div>
+<div id="help" class="sheet glass" hidden>
+  <button class="close" aria-label="Tutup"></button>
+  <h2>GPS belum diizinkan</h2>
+  <p id="helpMsg"></p>
+  <ol id="helpSteps"></ol>
+  <button id="retry" class="btn">Coba izinkan GPS lagi</button>
+  <button id="reload" class="btn sec">Muat ulang halaman</button>
+</div>
+<div id="start"><div>
+  <svg class="hero" viewBox="0 0 200 200" aria-hidden="true">
+    <defs><radialGradient id="pl" cx=".32" cy=".3" r=".8"><stop offset="0" stop-color="#d9d3ff"/><stop offset=".45" stop-color="#8b7bff"/><stop offset="1" stop-color="#1b1650"/></radialGradient></defs>
+    <circle cx="100" cy="100" r="62" fill="none" stroke="#a0b4ff" stroke-opacity=".22"/>
+    <circle cx="100" cy="100" r="90" fill="none" stroke="#a0b4ff" stroke-opacity=".14" stroke-dasharray="3 6"/>
+    <circle cx="100" cy="100" r="36" fill="url(#pl)"/>
+    <g class="spin"><circle cx="162" cy="100" r="7" fill="#3ee6d0"/></g>
+    <g class="spin s2"><circle cx="100" cy="10" r="5" fill="#ffb454"/></g>
+    <path d="M22 40h.01M176 38h.01M30 165h.01M182 150h.01M60 18h.01" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+  </svg>
+  <h1>Intip Langit</h1>
+  <p>Angkat HP ke atas, temukan planet dan satelit di sekitarmu.</p>
+  <button id="go" class="btn">Mulai jelajahi langit</button>
+  <button id="gps0" class="btn sec">Izinkan GPS</button>
+  <p id="gpsInfo" role="status">Tanpa GPS, posisi dihitung dari Jakarta.</p>
+  <details id="coords"><summary>Isi lokasi manual</summary>
+    <div class="two"><input id="lat" inputmode="decimal" value="-6.2" aria-label="Lintang"><input id="lon" inputmode="decimal" value="106.82" aria-label="Bujur"></div>
+  </details>
+</div></div>
+
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+const D=Math.PI/180, AU=149597870.7;
+const cv=$('sky'), g=cv.getContext('2d'), video=$('cam');
+let W=0,H=0;
+function resize(){const r=devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*r;cv.height=H*r;g.setTransform(r,0,0,r,0,0)}
+addEventListener('resize',resize);resize();
+
+let loc={lat:-6.2,lon:106.82,h:0,src:'manual'};
+let planets=[], sats=[], hits=[], selected=null;
+let showSat=true, showBelow=false, fov=65;
+let azFix=0, manual={az:0,alt:30}, hasSensor=false, note='', satNote='Memuat satelit…';
+
+/* ---------- vektor: x=Timur, y=Utara, z=Atas ---------- */
+const vec=(az,alt)=>[Math.cos(alt*D)*Math.sin(az*D),Math.cos(alt*D)*Math.cos(az*D),Math.sin(alt*D)];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const norm=a=>{const n=Math.hypot(...a)||1;return a.map(v=>v/n)};
+const azAlt=v=>({az:(Math.atan2(v[0],v[1])/D+360)%360,alt:Math.asin(Math.max(-1,Math.min(1,v[2])))/D});
+
+/* Basis kamera (kanan, atas, depan) dari sudut DeviceOrientation, R = Rz(a)Rx(b)Ry(c) */
+function basisFromSensor(alpha,beta,gamma,screenAngle){
+  const a=alpha*D,b=beta*D,c=gamma*D;
+  const ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b),cc=Math.cos(c),sc=Math.sin(c);
+  const X=[ca*cc-sa*sb*sc, sa*cc+ca*sb*sc, -cb*sc];   // sumbu x HP
+  const Y=[-sa*cb, ca*cb, sb];                        // sumbu y HP
+  const Z=[ca*sc+sa*sb*cc, sa*sc-ca*sb*cc, cb*cc];    // keluar layar
+  const t=screenAngle*D, ct=Math.cos(t), st=Math.sin(t);
+  return {r:X.map((v,i)=>v*ct-Y[i]*st), u:X.map((v,i)=>v*st+Y[i]*ct), f:Z.map(v=>-v)};
+}
+function rotZ(v,deg){const c=Math.cos(deg*D),s=Math.sin(deg*D);return [v[0]*c+v[1]*s,-v[0]*s+v[1]*c,v[2]]} // tambah azimut
+let target=null, smooth=null, iosOffset=null;
+function onOrient(e){
+  if(e.beta==null||e.gamma==null)return;
+  let alpha=e.alpha;
+  if(e.webkitCompassHeading!=null){
+    // Kompas iOS hanya andal saat HP agak rebah; simpan selisihnya lalu pakai terus
+    const off=(360-e.webkitCompassHeading)-e.alpha;
+    if(iosOffset==null)iosOffset=off;
+    else if(Math.abs(e.beta)<60&&Math.abs(e.gamma)<45){const d=((off-iosOffset+540)%360)-180;iosOffset+=d*0.05}
+    alpha=e.alpha+iosOffset;
+  }else if(!e.absolute){note='Kompas tidak tersedia: geser layar untuk menyamakan arah.'}
+  if(alpha==null)return;
+  hasSensor=true;
+  target=basisFromSensor(alpha,e.beta,e.gamma,(screen.orientation&&screen.orientation.angle)||window.orientation||0);
+}
+function camera(){
+  if(!hasSensor){
+    const f=vec(manual.az,manual.alt), r=vec(manual.az+90,0);
+    return {r,u:cross(r,f),f};
+  }
+  if(!smooth)smooth=target;
+  const mix=(a,b)=>norm(a.map((v,i)=>v+(b[i]-v)*0.25));
+  const f=mix(smooth.f,target.f); let u=mix(smooth.u,target.u);
+  u=norm(u.map((v,i)=>v-f[i]*dot(u,f)));
+  smooth={f,u,r:cross(f,u)};
+  return {r:rotZ(smooth.r,azFix),u:rotZ(smooth.u,azFix),f:rotZ(smooth.f,azFix)};
+}
+function focal(){
+  // sisi panjang video ~ sudut pandang fov; video menutupi layar (cover)
+  const vw=video.videoWidth||0,vh=video.videoHeight||0;
+  const long=vw?Math.max(vw,vh)*Math.max(W/vw,H/vh):Math.max(W,H);
+  return long/2/Math.tan(fov*D/2);
+}
+function project(v,cam,f){
+  const z=dot(v,cam.f); if(z<0.2)return null;
+  return {x:W/2+f*dot(v,cam.r)/z, y:H/2-f*dot(v,cam.u)/z};
+}
+
+/* ---------- planet ---------- */
+const BODIES=[
+ ['Sun','Matahari','#ffdd55',9,'Bintang pusat tata surya. JANGAN melihat atau mengarahkan lensa/teleskop langsung ke Matahari.'],
+ ['Moon','Bulan','#e9edf5',9,'Satu-satunya satelit alami Bumi.'],
+ ['Mercury','Merkurius','#c9b8a8',5,'Planet terdekat dari Matahari, hanya tampak rendah saat senja atau fajar.'],
+ ['Venus','Venus','#fff0b8',7,'Planet paling terang di langit. Awan tebalnya memantulkan banyak cahaya.'],
+ ['Mars','Mars','#ff7a55',6,'Planet merah, warnanya dari debu besi oksida.'],
+ ['Jupiter','Jupiter','#ffc65c',7,'Planet terbesar. Empat bulan besarnya terlihat dengan teropong.'],
+ ['Saturn','Saturnus','#e8cf8e',6,'Terkenal dengan cincinnya, yang bisa dilihat dengan teleskop kecil.'],
+ ['Uranus','Uranus','#9fe6e8',4,'Raksasa es yang berotasi miring. Butuh teropong.'],
+ ['Neptune','Neptunus','#7fa2ff',4,'Planet terjauh. Butuh teleskop.']
+];
+const observer=()=>new Astronomy.Observer(loc.lat,loc.lon,loc.h);
+function updatePlanets(){
+  const t=new Date(), o=observer();
+  planets=BODIES.map(([id,name,color,size,info])=>{
+    const eq=Astronomy.Equator(id,t,o,true,true);
+    const hz=Astronomy.Horizon(t,o,eq.ra,eq.dec,'normal');
+    return {type:'planet',id,name,color,size,info,az:hz.azimuth,alt:hz.altitude,dist:eq.dist};
+  });
+}
+
+/* ---------- satelit (data CelesTrak, disimpan minimal 2 jam) ---------- */
+async function getGroup(group){
+  const key='gp_'+group; let old=null;
+  try{old=JSON.parse(localStorage.getItem(key))}catch(e){}
+  if(old&&Date.now()-old.t<2*3600e3)return old;
+  try{
+    const res=await fetch('https://celestrak.org/NORAD/elements/gp.php?GROUP='+group+'&FORMAT=json');
+    if(!res.ok)throw new Error('HTTP '+res.status);
+    const fresh={t:Date.now(),d:await res.json()};
+    try{localStorage.setItem(key,JSON.stringify(fresh))}catch(e){}
+    return fresh;
+  }catch(e){if(old)return old;throw e}
+}
+async function loadSats(){
+  const seen=new Map(); let oldest=Date.now(), fail=0;
+  for(const grp of ['stations','visual']){
+    try{const r=await getGroup(grp);oldest=Math.min(oldest,r.t);r.d.forEach(o=>seen.set(o.NORAD_CAT_ID,o))}
+    catch(e){fail++;break} // jangan mengulang bila server menolak
+  }
+  sats=[];
+  seen.forEach(o=>{try{
+    sats.push({type:'sat',id:o.NORAD_CAT_ID,name:String(o.OBJECT_NAME),omm:o,rec:satellite.json2satrec(o)});
+  }catch(e){}});
+  satNote=sats.length?`${sats.length} satelit, data ${new Date(oldest).toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit'})}${fail?' (sebagian gagal)':''}`
+    :'Data satelit gagal dimuat. Planet tetap berjalan; coba lagi 15 menit lagi.';
+  updateSats();
+}
+const gd=()=>({latitude:loc.lat*D,longitude:loc.lon*D,height:loc.h/1000});
+function look(rec,t){
+  const pv=satellite.propagate(rec,t);
+  if(!pv||!pv.position)return null;
+  const gmst=satellite.gstime(t);
+  const l=satellite.ecfToLookAngles(gd(),satellite.eciToEcf(pv.position,gmst));
+  return {az:(l.azimuth/D+360)%360,alt:l.elevation/D,range:l.rangeSat,pv,gmst};
+}
+function sunlit(p,t){ // di luar bayangan Bumi (model silinder)
+  const s=Astronomy.GeoVector('Sun',t,true), u=norm([s.x,s.y,s.z]), r=[p.x,p.y,p.z];
+  const along=dot(r,u);
+  return along>0||Math.hypot(...r.map((v,i)=>v-along*u[i]))>6378;
+}
+function updateSats(){
+  const t=new Date();
+  for(const s of sats){
+    const l=look(s.rec,t);
+    if(!l){s.alt=null;continue}
+    s.az=l.az;s.alt=l.alt;s.range=l.range;s.pv=l.pv;s.gmst=l.gmst;
+  }
+}
+
+/* ---------- gambar ---------- */
+function pill(text,x,y){
+  const w=g.measureText(text).width+18;
+  g.fillStyle='rgba(10,14,36,.7)';g.beginPath();
+  g.roundRect?g.roundRect(x-w/2,y,w,21,11):g.rect(x-w/2,y,w,21);g.fill();
+  g.fillStyle='#f3f5ff';g.fillText(text,x,y+15);
+}
+function draw(){
+  const cam=camera(), f=focal();
+  g.clearRect(0,0,W,H); hits=[];
+  // garis horizon
+  g.strokeStyle='rgba(147,164,198,.7)';g.lineWidth=1;g.beginPath();
+  let pen=false;
+  for(let az=0;az<=360;az+=3){const p=project(vec(az,0),cam,f);if(!p){pen=false;continue}pen?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y);pen=true}
+  g.stroke();
+  g.textAlign='center';g.font='bold 15px Outfit,system-ui';g.fillStyle='#e8eefc';
+  g.shadowColor='#000';g.shadowBlur=4;
+  ['U','TL','T','TG','S','BD','B','BL'].forEach((n,i)=>{const p=project(vec(i*45,0),cam,f);if(p)g.fillText(n,p.x,p.y-6)});
+  g.font='500 13px Outfit,system-ui';
+  const items=(showSat?sats:[]).concat(planets);
+  for(const o of items){
+    if(o.alt==null||(!showBelow&&o.alt<0))continue;
+    const p=project(vec(o.az,o.alt),cam,f);
+    if(!p||p.x<-30||p.x>W+30||p.y<-30||p.y>H+30)continue;
+    const isSat=o.type==='sat';
+    g.globalAlpha=o.alt<0?0.4:1;
+    g.fillStyle=g.shadowColor=isSat?'#3ee6d0':o.color;g.shadowBlur=16;
+    g.beginPath();
+    if(isSat)g.rect(p.x-3,p.y-3,6,6);else g.arc(p.x,p.y,o.size,0,7);
+    g.fill();
+    const sel=selected&&selected.type===o.type&&selected.id===o.id;
+    if(sel){g.strokeStyle='#fff';g.lineWidth=2;g.beginPath();g.arc(p.x,p.y,18,0,7);g.stroke()}
+    // label satelit hanya di dekat tengah agar tidak menumpuk
+    g.shadowBlur=0;
+    if(!isSat||sel||/ISS \(ZARYA\)|CSS \(TIANHE\)|^HST$/.test(o.name)||Math.hypot(p.x-W/2,p.y-H/2)<90)pill(o.name,p.x,p.y+(isSat?10:o.size+7));
+    g.globalAlpha=1;
+    hits.push({o,x:p.x,y:p.y});
+  }
+  // penunjuk tengah
+  g.strokeStyle='rgba(255,255,255,.6)';g.lineWidth=1;g.beginPath();g.arc(W/2,H/2,12,0,7);g.stroke();
+  // panah menuju objek terpilih
+  if(selected&&selected.alt!=null){
+    const v=vec(selected.az,selected.alt), p=project(v,cam,f);
+    if(!p||p.x<0||p.x>W||p.y<0||p.y>H){
+      const a=Math.atan2(-dot(v,cam.u),dot(v,cam.r));
+      g.save();g.translate(W/2,H/2);g.rotate(a);g.fillStyle='#fff';
+      g.beginPath();g.moveTo(80,0);g.lineTo(58,-12);g.lineTo(58,12);g.fill();g.restore();
+    }
+  }
+  g.shadowBlur=0;
+  const a=azAlt(cam.f);
+  const html=[[a.az.toFixed(0)+'°',compass(a.az)],[a.alt.toFixed(0)+'°','Ketinggian']].map(([v,k])=>`<div><b>${v}</b><small>${k}</small></div>`).join('');
+  if($('aim').innerHTML!==html)$('aim').innerHTML=html;
+  $('status').textContent=[satNote,hasSensor?note:'Sensor arah tidak aktif: geser layar untuk melihat sekeliling.'].filter(Boolean).join(' · ');
+  requestAnimationFrame(draw);
+}
+
+/* ---------- detail ---------- */
+const compass=az=>['Utara','Timur Laut','Timur','Tenggara','Selatan','Barat Daya','Barat','Barat Laut'][Math.round(az/45)%8];
+const jam=d=>d?d.toLocaleString('id-ID',{weekday:'short',hour:'2-digit',minute:'2-digit'}):'-';
+const num=(v,d=0)=>v.toLocaleString('id-ID',{maximumFractionDigits:d});
+const el=(tag,text,cls)=>{const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e};
+function openSheet(id){['detail','list','settings','help'].forEach(s=>$(s).hidden=s!==id)}
+let passCache={};
+function nextPass(s){
+  if(passCache.id===s.id&&Date.now()-passCache.t<60e3)return passCache.text;
+  const now=Date.now(); let start=null,max=0,text='Tidak melintas di atas 10° dalam 24 jam';
+  for(let t=now;t<now+86400e3;t+=30e3){
+    const l=look(s.rec,new Date(t)); const alt=l?l.alt:-90;
+    if(alt>10){if(!start)start=t;max=Math.max(max,alt)}
+    else if(start){text=`${start===now?'Sedang melintas':jam(new Date(start))}, puncak ${max.toFixed(0)}°`;break}
+  }
+  passCache={id:s.id,t:now,text};return text;
+}
+function rows(o){
+  const r=[['Arah',`${o.az.toFixed(1)}° (${compass(o.az)})`],['Ketinggian',`${o.alt.toFixed(1)}°`]];
+  const t=new Date(), ob=observer();
+  if(o.type==='planet'){
+    r.push(['Jarak',o.id==='Moon'?`${num(o.dist*AU)} km`:`${num(o.dist,3)} SA (${num(o.dist*AU/1e6,1)} juta km)`]);
+    const il=Astronomy.Illumination(o.id,t);
+    r.push(['Magnitudo',num(il.mag,1)]);
+    if(o.id!=='Sun')r.push(['Bagian tersinari',`${num(il.phase_fraction*100)}%`]);
+    const j=Astronomy.Equator(o.id,t,ob,false,true);
+    r.push(['Rasi bintang',Astronomy.Constellation(j.ra,j.dec).name]);
+    const up=Astronomy.SearchRiseSet(o.id,ob,+1,t,2), dn=Astronomy.SearchRiseSet(o.id,ob,-1,t,2);
+    r.push(['Terbit berikutnya',jam(up&&up.date)],['Terbenam berikutnya',jam(dn&&dn.date)]);
+  }else{
+    const g2=satellite.eciToGeodetic(o.pv.position,o.gmst), v=o.pv.velocity;
+    const sunAlt=planets[0].alt, lit=sunlit(o.pv.position,t);
+    r.push(['Jarak dari Anda',`${num(o.range)} km`],['Ketinggian orbit',`${num(g2.height)} km`],
+      ['Kecepatan',`${num(Math.hypot(v.x,v.y,v.z),2)} km/s`],
+      ['Di atas titik',`${num(g2.latitude/D,2)}, ${num(g2.longitude/D,2)}`],
+      ['Bisa dilihat mata',o.alt<0?'Tidak, di bawah horizon':!lit?'Tidak, dalam bayangan Bumi':sunAlt>-6?'Sulit, langit masih terang':'Mungkin, jika cukup terang'],
+      ['Nomor NORAD',String(o.id)],['ID peluncuran',String(o.omm.OBJECT_ID||'-')],
+      ['Periode orbit',`${num(1440/o.omm.MEAN_MOTION,1)} menit`],['Inklinasi',`${num(+o.omm.INCLINATION,1)}°`],
+      ['Lintasan berikutnya',nextPass(o)]);
+  }
+  return r;
+}
+function showDetail(o){
+  selected=o;
+  const box=$('detail'); box.replaceChildren();
+  const b=el('button',null,'close');b.setAttribute('aria-label','Tutup'); b.onclick=()=>{box.hidden=true;selected=null};
+  const head=el('div',null,'head'), orb=el('div',null,o.id==='Saturn'?'orb ring':'orb'), title=el('div');
+  orb.style.setProperty('--c',o.color||'#3ee6d0');
+  title.append(el('h2',o.name),el('small',o.type==='sat'?'Satelit buatan':o.id==='Sun'?'Bintang':o.id==='Moon'?'Satelit alami':'Planet'));
+  head.append(orb,title);
+  box.append(b,head,el('p',o.type==='sat'?'Posisi dihitung dari data orbit CelesTrak.':o.info));
+  const dl=el('dl'); rows(o).forEach(([k,v])=>{const d=el('div',null,/Jarak$|berikutnya|Bisa|Di atas/.test(k)?'wide':null);d.append(el('dt',k),el('dd',v));dl.append(d)});
+  box.append(dl); openSheet('detail');
+}
+function showList(){
+  const box=$('list'); box.replaceChildren();
+  const b=el('button',null,'close');b.setAttribute('aria-label','Tutup'); b.onclick=()=>box.hidden=true;
+  box.append(b,el('h2','Di atas horizon'),el('p','Ketuk untuk detail, lalu ikuti panah.'));
+  const up=planets.filter(o=>o.alt>0).concat(showSat?sats.filter(s=>s.alt>10).sort((a,b)=>b.alt-a.alt):[]);
+  up.forEach(o=>{const r=el('button',null,'row'),dot_=el('i');r.style.setProperty('--c',o.color||'#3ee6d0');r.append(dot_,el('span',o.name),el('em',`${compass(o.az)} ${o.alt.toFixed(0)}°`));r.onclick=()=>showDetail(o);box.append(r)});
+  if(!up.length)box.append(el('p','Belum ada objek di atas horizon.'));
+  openSheet('list');
+}
+
+/* ---------- interaksi ---------- */
+let down=null;
+cv.onpointerdown=e=>{down={x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,moved:false};cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{
+  if(!down)return;
+  const dx=e.clientX-down.lx,dy=e.clientY-down.ly;down.lx=e.clientX;down.ly=e.clientY;
+  if(Math.hypot(e.clientX-down.x,e.clientY-down.y)>8)down.moved=true;
+  if(!down.moved)return;
+  const k=1/focal()/D;
+  if(hasSensor)azFix-=dx*k;
+  else{manual.az=(manual.az-dx*k+360)%360;manual.alt=Math.max(-89,Math.min(89,manual.alt+dy*k))}
+};
+cv.onpointerup=e=>{
+  if(down&&!down.moved){
+    let best=null,d=32;
+    for(const h of hits){const n=Math.hypot(h.x-e.clientX,h.y-e.clientY)-(h.o.type==='planet'?6:0);if(n<d){d=n;best=h.o}}
+    if(best)showDetail(best);
+  }
+  down=null;
+};
+$('bList').onclick=showList;
+$('bSet').onclick=()=>openSheet('settings');
+$('bSat').onclick=e=>{showSat=!showSat;e.target.classList.toggle('on',showSat)};
+$('bBelow').onclick=e=>{showBelow=!showBelow;e.target.classList.toggle('on',showBelow)};
+$('settings').querySelector('.close').onclick=()=>$('settings').hidden=true;
+$('fov').oninput=e=>{fov=+e.target.value;$('fovV').textContent=fov+'°'};
+$('fovV').textContent=fov+'°';
+$('reset').onclick=()=>azFix=0;
+
+let watchId=null, started=false;
+function gpsText(label,info,ok){
+  $('gps').textContent=label;$('gps').classList.toggle('ok',!!ok);
+  $('gps0').textContent=ok?'GPS aktif':'Izinkan GPS';
+  if(info)$('gpsInfo').textContent=info;
+}
+function askGps(fromUser){
+  if(!navigator.geolocation||!isSecureContext){gpsFail({code:0},fromUser);return}
+  if(watchId!=null)navigator.geolocation.clearWatch(watchId);
+  gpsText('Mencari GPS…','Mencari lokasi…');
+  watchId=navigator.geolocation.watchPosition(p=>{
+    const first=loc.src!=='GPS';
+    loc={lat:p.coords.latitude,lon:p.coords.longitude,h:p.coords.altitude||0,src:'GPS'};
+    const xy=loc.lat.toFixed(2)+', '+loc.lon.toFixed(2);
+    gpsText('GPS aktif · '+xy,'Lokasi ditemukan: '+xy,true);
+    $('help').hidden=true;
+    if(first&&started){updatePlanets();updateSats()}
+  },e=>gpsFail(e,fromUser),{enableHighAccuracy:true,timeout:20000});
+}
+function gpsFail(e,fromUser){
+  if(loc.src==='GPS')return;
+  gpsText('Izinkan GPS','GPS belum aktif. Sementara memakai lokasi manual.');
+  if(!fromUser)return;
+  const ios=/iPhone|iPad/.test(navigator.userAgent);
+  $('helpMsg').textContent=e.code===1?'Izin lokasi sedang diblokir, jadi browser tidak menampilkan pertanyaan lagi. Buka blokirnya lewat pengaturan:'
+    :e.code===0?'Lokasi hanya bisa dipakai di alamat https pada browser yang mendukung GPS.':'Sinyal lokasi belum didapat. Periksa hal berikut:';
+  const steps=e.code===0?['Buka website lewat link https di Chrome atau Safari.']
+    :e.code!==1?['Nyalakan Lokasi/GPS di HP.','Coba di dekat jendela atau di luar ruangan.']
+    :ios?['Buka Pengaturan iPhone, lalu Privasi & Keamanan, Layanan Lokasi. Pastikan aktif.','Di Safari ketuk tombol di kiri alamat, pilih Pengaturan Situs Web, Lokasi, lalu Izinkan.','Muat ulang halaman ini.']
+    :['Ketuk ikon di kiri alamat website.','Pilih Izin, lalu Lokasi, dan ubah ke Izinkan.','Pastikan Lokasi HP menyala, lalu muat ulang.'];
+  $('helpSteps').replaceChildren(...steps.map(t=>el('li',t)));
+  openSheet('help');
+}
+$('gps0').onclick=$('gps').onclick=()=>askGps(true);
+$('retry').onclick=()=>{$('help').hidden=true;askGps(true)};
+$('reload').onclick=()=>location.reload();
+$('help').querySelector('.close').onclick=()=>$('help').hidden=true;
+
+$('go').onclick=async()=>{
+  if(!window.Astronomy||!window.satellite){alert('Pustaka hitung gagal dimuat. Periksa internet lalu muat ulang.');return}
+  const la=parseFloat($('lat').value.replace(',','.')), lo=parseFloat($('lon').value.replace(',','.'));
+  if(loc.src!=='GPS'&&Math.abs(la)<=90&&Math.abs(lo)<=180){loc.lat=la;loc.lon=lo}
+  // iOS: izin sensor harus diminta langsung dari ketukan
+  if(window.DeviceOrientationEvent){
+    let ok=true;
+    if(DeviceOrientationEvent.requestPermission){try{ok=await DeviceOrientationEvent.requestPermission()==='granted'}catch(e){ok=false}}
+    if(ok)addEventListener('ondeviceorientationabsolute' in window?'deviceorientationabsolute':'deviceorientation',onOrient);
+  }
+  try{video.srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'}},audio:false})}
+  catch(e){note='Kamera tidak aktif (butuh HTTPS dan izin).';video.hidden=true}
+  started=true;$('start').hidden=true;$('bar').hidden=false;$('top').hidden=false;
+  if(watchId==null)askGps(false);
+  updatePlanets();draw();loadSats();
+  setInterval(updatePlanets,5000);
+  setInterval(updateSats,1000);
+  setInterval(loadSats,2*3600e3);
+  setInterval(()=>{if(!$('detail').hidden&&selected){const y=$('detail').scrollTop;showDetail(selected);$('detail').scrollTop=y}},3000);
+};
+</script>
+</body>
+</html>
