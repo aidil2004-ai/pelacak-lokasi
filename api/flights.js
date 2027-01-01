@@ -4,9 +4,10 @@ export default async function handler(req, res) {
   if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) return res.status(400).json({ error: 'Koordinat salah' });
   const r = Math.min(250, Math.max(25, Number(req.query.r) || 150));
   const a = lat.toFixed(2), o = lon.toFixed(2), d = Math.round(r);
+  res.setHeader('X-Robots-Tag', 'noindex');
   const sources = [
-    ['adsb.lol', `https://api.adsb.lol/v2/point/${a}/${o}/${d}`],
-    ['adsb.fi', `https://opendata.adsb.fi/api/v2/lat/${a}/lon/${o}/dist/${d}`]
+    ['adsb.fi', `https://opendata.adsb.fi/api/v2/lat/${a}/lon/${o}/dist/${d}`],
+    ['adsb.lol', `https://api.adsb.lol/v2/point/${a}/${o}/${d}`]
   ];
   for (const [source, url] of sources) {
     try {
